@@ -87,6 +87,9 @@ body:has(#scene[aria-expanded=true]) aside{opacity:0;visibility:hidden}
   body .dialkit-panel{top:calc(var(--top) + 58px)!important}
   body:has(#scene[aria-expanded=true]) .dialkit-root{visibility:hidden}
 }
+#quality{position:fixed;top:calc(var(--top) + 54px);left:calc(var(--left) + 4px);border:0;border-radius:12px;padding:5px 10px;background:#101115df;color:#ddd;font:12px system-ui;cursor:pointer}
+#quality:disabled{pointer-events:none}
+body.clean #quality{display:none}
 </style>
 </head>
 <body>
@@ -94,6 +97,7 @@ body:has(#scene[aria-expanded=true]) aside{opacity:0;visibility:hidden}
 <canvas id="view"></canvas><canvas id="edges"></canvas>
 </main>
 <div id="loading" role="status">LOADING VOLUME</div>
+<button id="quality" hidden aria-live="polite"></button>
 <header hidden aria-label="Nebula switcher">
 <button id="scene" aria-expanded="false" aria-controls="choices">
 <img id="preview" alt=""><span id="name"></span>

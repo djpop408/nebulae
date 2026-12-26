@@ -4,6 +4,7 @@
 import argparse
 import base64
 import gzip
+import hashlib
 import json
 import os
 import subprocess
@@ -130,7 +131,51 @@ def embedded(data):
     return base64.b64encode(gzip.compress(data, compresslevel=4, mtime=0)).decode()
 
 
-def assemble(n, data, scenes, size):
+def web_bundle(html, textures, n, size):
+    site = BASE / "dist"
+    assets = site / "volumes"
+    assets.mkdir(exist_ok=True, parents=True)
+    keep = set()
+
+    def store(label, data):
+        packed = gzip.compress(data, compresslevel=4, mtime=0)
+        if len(packed) > 25 * 1024**2:
+            raise ValueError(f"{label} exceeds 25 MiB. Try a smaller --size.")
+        digest = hashlib.sha256(packed).hexdigest()[:20]
+        path = assets / f"{label}-{digest}.bin"
+        path.write_bytes(packed)
+        keep.add(path)
+        return path.relative_to(site).as_posix()
+
+    manifest = []
+    for i, data in enumerate(textures):
+        detail = i == len(textures) - 1
+        side = 96 if detail else (n if i == 0 else size)
+        label = "detail" if detail else f"scene-{i}"
+        # Preserve fine filaments by averaging a small cell for each preview voxel.
+        step = 3 if detail else 4
+        low = side // step
+        field = np.frombuffer(data, dtype="u1").reshape(side, side, side, 4)
+        if side % step:
+            indices = np.linspace(0, side - 1, low * step).round().astype(int)
+            field = field[np.ix_(indices, indices, indices)]
+        cells = field.reshape(low, step, low, step, low, step, 4)
+        preview = cells.mean(axis=(1, 3, 5), dtype="f").round().astype("u1")
+        manifest.append(dict(full=store(label, data), low=low,
+                             preview=store(label + "-preview", preview.tobytes())))
+    html = html.replace("@@volume@@", "").replace("@@manifest@@", json.dumps(manifest))
+    (site / "index.html").write_text(html)
+    (site / "_headers").write_text(
+        "/volumes/*\n  Cache-Control: public, max-age=31536000, immutable\n"
+        "/\n  Cache-Control: no-cache\n/index.html\n  Cache-Control: no-cache\n"
+    )
+    for path in assets.glob("*.bin"):
+        if path not in keep and path.stem.startswith(("scene-", "detail-")):
+            path.unlink()
+    print(f"Created {site.name}/index.html and {len(keep)} volume assets")
+
+
+def assemble(n, data, scenes, size, web):
     html = (SRC / "viewer.html").read_text()
     for name in [
         "volume.frag",
@@ -159,6 +204,9 @@ def assemble(n, data, scenes, size):
     html = html.replace("@@tuningDefaults@@", json.dumps(defaults))
     html = html.replace("@@sceneSize@@", str(size))
     textures = [data[: 4 * n**3], *scenes, data[4 * n**3 :]]
+    if web:
+        return web_bundle(html, textures, n, size)
+    html = html.replace("@@manifest@@", "null")
     scripts = [
         f'<script type="application/octet-stream" id="texture{i}">{embedded(texture)}</script>'
         for i, texture in enumerate(textures)
@@ -178,6 +226,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--reuse", action="store_true", help="Reuse a matching cached bake"
     )
+    parser.add_argument("--web", action="store_true", help="Build dist/ with on-demand volumes")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         work = args.cache or Path(temp)
@@ -201,4 +250,4 @@ if __name__ == "__main__":
             field = work / f"scene{i}"
             path.write_bytes(pack_scene(field, size))
             field.unlink()
-        assemble(args.size, raw.read_bytes(), [f.read_bytes() for f in files], size)
+        assemble(args.size, raw.read_bytes(), [f.read_bytes() for f in files], size, args.web)

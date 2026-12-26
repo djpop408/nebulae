@@ -131,25 +131,81 @@ document.addEventListener('focusin', dismissChoices);
 let scene = 0,
   fieldTexture,
   generation = 0;
-async function unpack(index, size) {
-  const packed = decode($('texture' + index).textContent);
-  const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const v = new Uint8Array(await new Response(stream).arrayBuffer());
+const assets = @@manifest@@;
+let sceneLoad, detailTexture, detailReady = false, previewOnly = false;
+async function unpack(index, size, preview = false, signal) {
+  let stream;
+  if (assets) {
+    const url = preview ? assets[index].preview : assets[index].full;
+    const response = await fetch(url, {signal});
+    if (!response.ok) throw Error('Unable to load volume. Check your connection and retry.');
+    stream = response.body;
+  } else {
+    stream = new Blob([decode($('texture' + index).textContent)]).stream();
+  }
+  const decoded = stream.pipeThrough(new DecompressionStream('gzip'));
+  const v = new Uint8Array(await new Response(decoded).arrayBuffer());
   if (v.length !== 4 * size ** 3) throw Error('Incomplete volume data');
   return v;
 }
+function setField(index, size, bytes) {
+  if (fieldTexture) gl.deleteTexture(fieldTexture);
+  fieldTexture = upload(0, size, bytes, gl.CLAMP_TO_EDGE, index > 0 && index < 9 ? 4 : 1);
+}
+function warmNeighbors(index) {
+  const connection = navigator.connection;
+  if (connection?.saveData || /2g|3g/.test(connection?.effectiveType) || document.hidden) return;
+  for (const step of [-1, 1]) {
+    const neighbor = (index + step + scenes.length) % scenes.length;
+    // Only warm the small previews. Let the HTTP cache own the response.
+    fetch(assets[neighbor].preview, { priority: 'low' }).then(r => r.arrayBuffer()).catch(() => {});
+  }
+}
+async function refineScene(index, size, request, signal) {
+  $('quality').hidden = false;
+  $('quality').textContent = 'Loading detail…';
+  $('quality').disabled = true;
+  try {
+    if (!detailReady) {
+      const noise = await unpack(scenes.length, T, false, signal);
+      if (request !== generation) return;
+      gl.deleteTexture(detailTexture);
+      detailTexture = upload(1, T, noise, gl.REPEAT);
+      detailReady = true;
+      invalidate(true);
+    }
+    const bytes = await unpack(index, size, false, signal);
+    if (request !== generation) return;
+    setField(index, size, bytes);
+    previewOnly = false;
+    $('quality').hidden = true;
+    invalidate(true);
+    warmNeighbors(index);
+  } catch (error) {
+    if (request !== generation) return;
+    $('quality').textContent = 'Preview · Retry detail';
+    $('quality').disabled = false;
+    $('quality').onclick = () => refineScene(index, size, request, signal);
+    console.warn(error);
+  }
+}
 async function showScene(index) {
   const request = ++generation;
+  sceneLoad?.abort();
+  sceneLoad = new AbortController();
+  $('quality').hidden = true;
+  $('loading').textContent = ready ? '' : 'Loading volume…';
   requestedScene = index;
   const size = index === 0 ? N : Number('@@sceneSize@@');
   const wait = setTimeout(() => {
     if (request === generation) $('loading').textContent = 'Loading ' + scenes[index][0] + '…';
   }, 240);
   try {
-    const bytes = await unpack(index, size);
+    const initial = assets ? assets[index].low : size;
+    const bytes = await unpack(index, initial, !!assets, sceneLoad.signal);
     if (request !== generation) return;
-    if (fieldTexture) gl.deleteTexture(fieldTexture);
-    fieldTexture = upload(0, size, bytes, gl.CLAMP_TO_EDGE, index > 0 && index < 9 ? 4 : 1);
+    setField(index, initial, bytes);
+    previewOnly = !!assets;
     if (flight) toggleFlight();
     scene = index;
     if (ready && !reducedMotion.matches) {
@@ -173,10 +229,16 @@ async function showScene(index) {
     last = 0;
     $('loading').textContent = '';
     invalidate(true);
+    if (assets) refineScene(index, size, request, sceneLoad.signal);
   } catch (error) {
     if (request !== generation) return;
     requestedScene = scene;
-    $('loading').textContent = error.message;
+    if (fieldTexture && previewOnly) {
+      const priorSize = scene === 0 ? N : Number('@@sceneSize@@');
+      refineScene(scene, priorSize, request, sceneLoad.signal);
+    }
+    $('loading').textContent = 'Scene unavailable. Choose another scene or reload.';
+    setTimeout(() => { if (request === generation && ready) $('loading').textContent = ''; }, 3500);
     console.error(error);
   } finally {
     clearTimeout(wait);
@@ -742,7 +804,7 @@ document.addEventListener('pointerdown', dismissTools);
 document.addEventListener('focusin', dismissTools);
 matchMedia('(max-width:460px)').addEventListener('change', () => setTools(false));
 window.onkeydown = (e) => {
-  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!ready || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target instanceof Element && e.target.closest('.dialkit-root')) return;
   if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
   if (e.key === 'Escape' && more.getAttribute('aria-expanded') === 'true') {
@@ -817,7 +879,8 @@ async function init() {
   volume = program(plane, 'volumeFrag');
   display = program(plane, 'displayFrag');
   stars = program($('starVert').textContent, 'starFrag');
-  upload(1, T, await unpack(scenes.length, T), gl.REPEAT);
+  const initialDetail = assets ? assets[scenes.length].low : T;
+  detailTexture = upload(1, initialDetail, await unpack(scenes.length, initialDetail, !!assets), gl.REPEAT);
   await showScene(0);
   if (!fieldTexture) throw Error('Could not load volume');
   frame = gl.createTexture();

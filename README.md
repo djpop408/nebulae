@@ -86,6 +86,19 @@ Run without --reuse after editing the geometry or lighting. The cache key uses o
 
 For Pillars, the GPU receives a 224³ RGBA8 field with dust, gas, illumination and scattered light in separate channels, plus a repeating 96³ detail texture. The projection and star positions update with the camera. The lighting is baked, so the light sources remain fixed within the volume. At extreme zoom, fine texture comes partly from shader noise.
 
+## Build for the web
+
+Use the same Python environment and compiler as the offline build. From the repository root, run
+
+```sh
+.venv/bin/python bake.py --web --cache .bake
+python3 -m http.server 8000 --directory dist
+```
+
+Open [localhost:8000](http://localhost:8000). The web build writes `dist/index.html`, `dist/_headers`, and compressed textures in `dist/volumes/`. Serve the entire directory over HTTP. The viewer decompresses the binary files itself.
+
+A small 3D preview loads first. You can rotate and zoom while the full-resolution volume downloads. Switching scenes cancels the previous request. On faster connections the viewer also preloads the two neighboring previews. Content hashes in the asset names allow Cloudflare Pages to cache each volume for a year.
+
 ## Tune the viewer in development
 
 From this folder, run `npm ci` and `npm run dev`, then open the localhost URL in the terminal. The collapsed DialKit panel at the top right controls orbit period (seconds per turn), exposure, bloom, and rim scattering. Rim scattering controls how the warm dust edges respond to the viewing angle. Set it to 0 for the original response. Use its **Save** button to write the current values to `src/tuning.js`.
