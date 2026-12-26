@@ -4,7 +4,7 @@ Orbit or fly through ten procedurally generated nebulae and stellar structures i
 
 ![Pillars of Creation, Crab Nebula, and Helix Nebula rendered in Nebulae](docs/nebulae.webp)
 
-**[Open the live viewer](https://nebulae-deh.pages.dev/)** · [Download the offline viewer](https://github.com/djpop408/nebulae/releases/latest/download/Nebulae.zip) · [Releases](https://github.com/djpop408/nebulae/releases) · [Build from source](#build-and-edit)
+**[Open the live viewer](https://nebula-atlas.pages.dev/)** · [Download the offline viewer](https://github.com/djpop408/nebulae/releases/latest/download/Nebulae.zip) · [Releases](https://github.com/djpop408/nebulae/releases) · [Build from source](#build-and-edit)
 
 Unzip the download and open `Pillars.html` in a modern browser with WebGL2 enabled. All ten scenes are embedded in the file. You can disconnect from the network after downloading it.
 

@@ -41,4 +41,4 @@ jobs:
             echo "::notice::Build verified. Deployment skipped because Cloudflare credentials are missing."
             exit 0
           fi
-          npx --yes wrangler@4.177.0 pages deploy dist --project-name nebulae --branch main
+          npx --yes wrangler@4.177.0 pages deploy dist --project-name nebula-atlas --branch main
