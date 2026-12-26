@@ -1,0 +1,9 @@
+node_modules/
+.venv/
+.bake/
+__pycache__/
+
+# Generated viewer and local caches
+/Pillars.html
+.ruff_cache/
+.DS_Store

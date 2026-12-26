@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="icon" href="data:,">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nebulae · Volume studies</title>
+<style>
+*{box-sizing:border-box}
+html,body,main,canvas{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#e5e9ef}
+body{font:13px system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none}
+main{position:fixed;inset:0;touch-action:none;cursor:grab}
+main.drag{cursor:grabbing}
+canvas{position:absolute;inset:0;display:block}
+#edges{pointer-events:none;background:transparent}
+#loading{position:fixed;inset:0;display:grid;place-content:center;text-align:center;letter-spacing:.14em;font:11px ui-monospace,monospace;pointer-events:none}
+#loading:empty{display:none}
+aside{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:11px;opacity:0;transition:opacity .22s ease-out;pointer-events:none}
+aside.active,aside:focus-within{opacity:1;transition-duration:.13s}
+aside.active nav,aside:focus-within nav{pointer-events:auto}
+nav{display:flex;align-items:center;border-radius:26px;padding:4px}
+nav button{font:inherit;background:none;border:0;color:#e4e6eb;cursor:pointer;width:40px;height:40px;border-radius:20px;display:grid;place-items:center;padding:0;touch-action:manipulation}
+nav button:is(:hover,:focus-visible){background:#fff2;color:white}
+nav button:active{background:#fff3}
+nav button[aria-pressed=false]{color:#b4b6bd}
+nav button[aria-pressed=true]{background:#ffffff26;color:white}
+nav svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linejoin:round;stroke-linecap:round}
+nav i{height:16px;width:1px;background:#ffffff26;margin:0 5px}
+#zoom{font:11px ui-monospace,monospace;width:44px}
+[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){aside{transition:none}}
+:root{color-scheme:dark;--left:max(16px,env(safe-area-inset-left));--top:calc(16px + env(safe-area-inset-top));--surface:rgba(19,20,24,.9);--line:#ffffff24;--ease:cubic-bezier(.19,1,.22,1)}
+header,nav,#choices{background:var(--surface);border:1px solid var(--line);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+header{position:fixed;left:var(--left);top:var(--top);display:flex;align-items:center;padding:3px;border-radius:25px;width:min(316px,calc(100vw - var(--left) - 16px));z-index:2}
+header button{appearance:none;background:none;border:none;color:#eef0f4;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;min-height:40px;width:40px;border-radius:24px;touch-action:manipulation;font:inherit}
+header svg{width:16px;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.6;flex:none}
+header i{height:16px;width:1px;background:var(--line);margin:0 2px}
+#scene{flex:1;min-width:0;justify-content:flex-start;gap:10px;padding:0 10px 0 4px}
+#scene img{width:32px;height:32px;border-radius:50%}
+#name{font:17px Georgia,serif;letter-spacing:-.025em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#scene svg{margin-left:auto;width:14px;color:#c9cbd1;transition:transform .18s var(--ease)}
+#scene[aria-expanded=true] svg{transform:rotate(180deg)}
+#choices{position:absolute;top:calc(100% + 8px);left:-1px;width:calc(100% + 2px);max-height:calc(100dvh - var(--top) - 76px - env(safe-area-inset-bottom));padding:5px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border-radius:16px;background:#121317f5;transform-origin:top left;transition:opacity .16s ease-out,transform .18s var(--ease)}
+@starting-style{#choices:not([hidden]){opacity:0;transform:translateY(-4px) scale(.98)}}
+#choices button{width:100%;justify-content:flex-start;min-height:49px;padding:4px 10px 4px 6px;border-radius:11px;gap:10px;text-align:left;font-size:14px;letter-spacing:-.01em}
+#choices img{width:38px;height:38px;border-radius:9px;flex:none}
+#choices small{margin-left:auto;font:11px ui-monospace,monospace;color:#b9bbc3;white-space:nowrap}
+#choices [aria-current=true]{background:#ffffff16}
+#choices button:not([aria-current=true]) svg{visibility:hidden}
+#choices svg{width:14px}
+header button,nav button{transition:background-color .12s,color .12s,transform .14s var(--ease)}
+@media(hover:hover){header button:hover,#choices button:hover{background:#ffffff20}}
+header button:active,nav button:active{transform:scale(.96);background:#ffffff30}
+button:focus-visible,main:focus-visible{outline:2px solid white;outline-offset:-3px}
+main:focus-visible{outline-color:#ffffff94;outline-offset:-2px}
+nav button{position:relative}
+nav button:after{content:attr(data-hint);position:absolute;bottom:calc(100% + 13px);padding:6px 9px;white-space:nowrap;background:#1c1d22;color:white;border-radius:7px;font:12px system-ui;pointer-events:none;opacity:0}
+nav button:focus-visible:after{opacity:1}
+@media(hover:hover){nav button:hover:after{opacity:1;transition:opacity .1s .3s}}
+#prompt{font-size:12px;line-height:1.4;color:#ebecf1;background:#0009;padding:3px 9px;border-radius:10px;white-space:normal;text-align:center;max-width:calc(100vw - 24px)}
+aside:has(nav:hover,nav:focus-within) #prompt{visibility:hidden}
+body.clean :is(header,aside,#edges,.dialkit-root){display:none!important}
+body.clean main{outline:none}
+#tools{display:contents}
+#more{display:none}
+body:has(#scene[aria-expanded=true]) aside{opacity:0;visibility:hidden}
+@media(max-width:460px){
+  nav{padding:3px}nav i{margin:0 2px}
+  nav button{width:min(44px,calc((100vw - 80px)/6));height:44px}
+  #zoom{width:44px}
+  #more{display:grid}
+  #tools{display:none}
+  #more[aria-expanded=true]{background:#ffffff26}
+  #more[aria-expanded=true]+#tools{display:block;position:absolute;right:0;bottom:calc(100% + 8px);background:#141519fa;border:1px solid var(--line);border-radius:16px;padding:5px}
+  #tools button:not([hidden]){display:flex;align-items:center;gap:12px;width:100%;padding:0 14px;border-radius:11px}
+  #tools button:before{content:attr(aria-label);order:1;white-space:nowrap;font-size:14px}
+  #tools button:after{display:none}
+  nav button:first-child:after{left:0}
+  #more:after{right:0}
+  aside:has(#more[aria-expanded=true]){opacity:1}
+  aside:has(#more[aria-expanded=true]) nav{pointer-events:auto}
+}
+@media(max-width:360px){#scene{gap:7px;padding-right:6px}#name{font-size:15px}#choices button{gap:6px;font-size:13px}#choices small{font-size:10px}}
+@media(max-height:540px){:root{--top:8px}}
+@media(prefers-reduced-motion:reduce){header button,nav button,#scene svg,#choices{transition:none}header button:active,nav button:active{transform:none}}
+@media(max-width:399px){
+  body .dialkit-panel{top:calc(var(--top) + 58px)!important}
+  body:has(#scene[aria-expanded=true]) .dialkit-root{visibility:hidden}
+}
+</style>
+</head>
+<body>
+<main tabindex="0" aria-label="3D nebula. Drag, flick or use arrow keys to rotate. Scroll, pinch or double-click to zoom. Shift-drag to pan. H hides or shows controls. M toggles gas motion. V toggles fly-through. Space toggles playback, R resets.">
+<canvas id="view"></canvas><canvas id="edges"></canvas>
+</main>
+<div id="loading" role="status">LOADING VOLUME</div>
+<header hidden aria-label="Nebula switcher">
+<button id="scene" aria-expanded="false" aria-controls="choices">
+<img id="preview" alt=""><span id="name"></span>
+<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>
+</button>
+<div id="choices" role="group" aria-label="Choose nebula" hidden></div>
+<i aria-hidden="true"></i>
+<button id="prev" aria-label="Previous nebula"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button>
+<button id="next" aria-label="Next nebula"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
+</header>
+<aside>
+<div id="prompt">Drag to rotate · Scroll or double-click to zoom</div>
+<nav aria-label="View controls">
+<button id="play" aria-label="Pause orbit" data-hint="Pause orbit (Space)"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5V19 M16 5V19" stroke-width="2.5"/></svg></button>
+<i></i>
+<button id="drift" aria-label="Gas motion" data-hint="Gas motion (M)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 8C9 2 15 14 21 8M3 13C9 7 15 19 21 13M3 18C9 12 15 24 21 18"/></svg></button>
+<button id="fly" aria-label="Fly through" data-hint="Fly through (V)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 11L21 3L13 21L10 14Z M10 14L21 3"/></svg></button>
+<button id="minus" aria-label="Zoom out" data-hint="Zoom out (−)"><svg viewBox="0 0 24 24"><path d="M5 12H19"/></svg></button>
+<button id="zoom" data-hint="Reset zoom" aria-label="Reset zoom">100%</button>
+<button id="plus" aria-label="Zoom in" data-hint="Zoom in (+)"><svg viewBox="0 0 24 24"><path d="M5 12H19M12 5V19"/></svg></button>
+<i></i>
+<button id="more" aria-label="More controls" aria-expanded="false" aria-controls="tools"><svg viewBox="0 0 24 24" fill="currentColor"><path stroke-width="3.5" d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+<div id="tools">
+<button id="guides" aria-label="Axis guides" data-hint="Axis guides (G)" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9V4H8M16 4H21V9M21 15V20H16M8 20H3V15M12 9V15M9 12H15"/></svg></button>
+<button id="home" aria-label="Reset view" data-hint="Reset view (R)"><svg viewBox="0 0 24 24"><path d="M4 5V10H9M4.4 9.4A8 8 0 1 1 5.4 16"/></svg></button>
+<button id="clean" data-hint="Hide controls (H)" aria-label="Hide controls"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+<button id="full" aria-label="Toggle fullscreen" data-hint="Fullscreen (F)"><svg viewBox="0 0 24 24"><path d="M9 3H3V9M15 21H21V15M21 3L14 10M21 3V8M21 3H16M3 21L10 14M3 21V16M3 21H8"/></svg></button>
+</div>
+</nav>
+</aside>
+<script type="x-shader" id="volumeFrag">@@volume.frag@@</script>
+<script type="x-shader" id="displayFrag">@@display.frag@@</script>
+<script type="x-shader" id="starVert">@@stars.vert@@</script>
+<script type="x-shader" id="starFrag">@@stars.frag@@</script>
+@@volume@@
+<script>@@vendor/gsap.min.js@@</script>
+<script>@@viewer.js@@</script>
+</body>
+</html>

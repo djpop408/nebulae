@@ -1,0 +1,12 @@
+{
+  "name": "pillars-viewer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite"
+  },
+  "devDependencies": {
+    "dialkit": "3.0.2",
+    "vite": "8.4.6"
+  }
+}
