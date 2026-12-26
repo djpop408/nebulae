@@ -94,7 +94,7 @@ Open `Pillars.html` for the standalone viewer. To ship saved defaults, run the P
 
 ## Volume detail
 
-The viewer adapts ideas from [Cloud Lab](https://github.com/lovisdotio/cloud-lab/tree/ca81df11147cdfc32b9a65cac83fc8c7dc6e5ba3/engine). Helix through Cat’s Eye use two filtered samples toward the light to estimate local shadowing and light from adjacent gas. The three extra texture levels add about 6.1 MiB of GPU memory for the active 224³ field. This is an artistic approximation using prelit RGB and extinction. Pillars retains its separate lighting model and Wolf-Rayet 140 keeps its regular shells.
+Helix through Cat’s Eye use two filtered samples toward the light to estimate local shadowing and light from adjacent gas. The three extra texture levels add about 6.1 MiB of GPU memory for the active 224³ field. This is an artistic approximation using prelit RGB and extinction. Pillars retains its separate lighting model and Wolf-Rayet 140 keeps its regular shells.
 
 With gas motion paused, once the camera settles, three passes with staggered sampling positions average encoded radiance and transmission in the same render target. Camera movement, scene changes and tuning edits discard that history. No extra texture files are required.
 
@@ -103,4 +103,4 @@ With gas motion enabled, the stationary view keeps a running average and updates
 
 ## Acknowledgments
 
-[Cloud Lab](https://github.com/lovisdotio/cloud-lab) by Lovis Odin inspired the lighting, motion, and sampling techniques. [GSAP](https://gsap.com/) powers the camera easing and is bundled under its [standard license](https://gsap.com/standard-license/). [DialKit](https://dialkit.dev/) provides the development controls.
+[GSAP](https://gsap.com/) powers the camera easing and is bundled under its [standard license](https://gsap.com/standard-license/). [DialKit](https://dialkit.dev/) provides the development controls.
