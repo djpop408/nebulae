@@ -4,7 +4,7 @@ Orbit or fly through ten procedurally generated nebulae and stellar structures i
 
 ![Pillars of Creation, Crab Nebula, and Helix Nebula rendered in Nebulae](docs/nebulae.webp)
 
-**[Download the offline viewer](https://github.com/djpop408/nebulae/releases/latest/download/Nebulae.zip)** · [Releases](https://github.com/djpop408/nebulae/releases) · [Build from source](#build-and-edit)
+**[Open the live viewer](https://nebulae-deh.pages.dev/)** · [Download the offline viewer](https://github.com/djpop408/nebulae/releases/latest/download/Nebulae.zip) · [Releases](https://github.com/djpop408/nebulae/releases) · [Build from source](#build-and-edit)
 
 Unzip the download and open `Pillars.html` in a modern browser with WebGL2 enabled. All ten scenes are embedded in the file. You can disconnect from the network after downloading it.
 
@@ -97,7 +97,7 @@ python3 -m http.server 8000 --directory dist
 
 Open [localhost:8000](http://localhost:8000). The web build writes `dist/index.html`, `dist/_headers`, and compressed textures in `dist/volumes/`. Serve the entire directory over HTTP. The viewer decompresses the binary files itself.
 
-A small 3D preview loads first. You can rotate and zoom while the full-resolution volume downloads. Switching scenes cancels the previous request. On faster connections the viewer also preloads the two neighboring previews. Content hashes in the asset names allow Cloudflare Pages to cache each volume for a year.
+A small 3D preview loads first. You can rotate and zoom while the full-resolution volume downloads. Switching scenes cancels the previous request. On faster connections the viewer also preloads the two neighboring previews. Volume filenames include content hashes. The browser can reuse downloaded volumes across visits with HTTP caching and Cache Storage. Private browsing, limited storage, or clearing site data can cause a fresh download.
 
 ## Tune the viewer in development
 
@@ -117,3 +117,7 @@ With gas motion enabled, the stationary view keeps a running average and updates
 ## Acknowledgments
 
 [GSAP](https://gsap.com/) powers the camera easing and is bundled under its [standard license](https://gsap.com/standard-license/). [DialKit](https://dialkit.dev/) provides the development controls.
+
+## Deployment
+
+The [Pages workflow](.github/workflows/pages.yml) builds the web version when viewer sources change on `main`. Without credentials it only tests the build. To publish, set the GitHub Actions secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for the target account. The token needs Cloudflare Pages edit access. Forks should point the workflow at their own project before enabling deployment.

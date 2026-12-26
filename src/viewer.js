@@ -133,12 +133,28 @@ let scene = 0,
   generation = 0;
 const assets = @@manifest@@;
 let sceneLoad, detailTexture, detailReady = false, previewOnly = false;
+// Some browsers skip the HTTP cache for large files. Persist only complete,
+// validated volumes. Storage restrictions must never block rendering.
+const volumeCache = assets && window.isSecureContext
+  ? (async () => {
+      const cache = await caches.open('nebulae-full-v1');
+      const current = new Set(assets.map(a => new URL(a.full, location.href).href));
+      for (const key of await cache.keys()) {
+        if (!current.has(key.url)) await cache.delete(key);
+      }
+      return cache;
+    })().catch(() => null)
+  : null;
+
 async function unpack(index, size, preview = false, signal) {
-  let stream;
+  let stream, cache, pending, url;
   if (assets) {
-    const url = preview ? assets[index].preview : assets[index].full;
-    const response = await fetch(url, {signal});
+    url = preview ? assets[index].preview : assets[index].full;
+    cache = !preview && await volumeCache;
+    const cached = cache && await cache.match(url).catch(() => null);
+    const response = cached || await fetch(url, {signal});
     if (!response.ok) throw Error('Unable to load volume. Check your connection and retry.');
+    if (cache && !cached) pending = response.clone();
     stream = response.body;
   } else {
     stream = new Blob([decode($('texture' + index).textContent)]).stream();
@@ -146,6 +162,7 @@ async function unpack(index, size, preview = false, signal) {
   const decoded = stream.pipeThrough(new DecompressionStream('gzip'));
   const v = new Uint8Array(await new Response(decoded).arrayBuffer());
   if (v.length !== 4 * size ** 3) throw Error('Incomplete volume data');
+  if (pending) cache.put(url, pending).catch(() => {});
   return v;
 }
 function setField(index, size, bytes) {

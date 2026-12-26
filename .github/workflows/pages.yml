@@ -1,0 +1,44 @@
+name: Build and publish Nebulae
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - bake.py
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: nebulae-production
+  cancel-in-progress: true
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install numpy
+      - name: Bake web volumes
+        run: python bake.py --web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Publish to Cloudflare Pages
+        if: github.ref == 'refs/heads/main'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Build verified. Deployment skipped because Cloudflare credentials are missing."
+            exit 0
+          fi
+          npx --yes wrangler@4.177.0 pages deploy dist --project-name nebulae --branch main
