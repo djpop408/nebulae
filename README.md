@@ -27,6 +27,16 @@ Select a thumbnail in the upper left to switch scenes. Drag to orbit, flick to s
 
 These are artistic interpretations. Their geometry, colors, and motion are illustrative and unsuitable for astronomical measurements.
 
+## Science studies
+
+Select **Science** or press **I** to explore three case studies. On phones, tap the circled information icon. Choose **All studies** to switch objects. Escape closes the panel.
+
+- **Pillars of Creation** — Compare conditions in the ionized tips with estimates of how quickly the pillars lose mass. [Mc Leod et al.](https://arxiv.org/abs/1504.03323)
+- **Crab Nebula** — Compare the [IXPE polarization study](https://arxiv.org/abs/2207.05573) with [Webb’s infrared observations](https://science.nasa.gov/asset/webb/crab-nebula-nircam-and-miri-image/).
+- **Wolf-Rayet 140** — Select a Webb filter to compare median proper motions and projected speeds along C1. The values and uncertainties come from [Lieb et al., section 4.1](https://arxiv.org/pdf/2502.02738#page=4).
+
+The panel separates observed signals, inferred properties, and simulated visual features. Changing a filter in the study changes the reported measurements only. The renderer does not assign telescope data to individual voxels. Study text and values are included offline in `src/studies.js`. External sources require a connection.
+
 ## Controls
 
 | Action | Mouse or touch | Keyboard |

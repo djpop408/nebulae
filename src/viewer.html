@@ -90,10 +90,11 @@ body:has(#scene[aria-expanded=true]) aside{opacity:0;visibility:hidden}
 #quality{position:fixed;top:calc(var(--top) + 54px);left:calc(var(--left) + 4px);border:0;border-radius:12px;padding:5px 10px;background:#101115df;color:#ddd;font:12px system-ui;cursor:pointer}
 #quality:disabled{pointer-events:none}
 body.clean #quality{display:none}
+@@studies.css@@
 </style>
 </head>
 <body>
-<main tabindex="0" aria-label="3D nebula. Drag, flick or use arrow keys to rotate. Scroll, pinch or double-click to zoom. Shift-drag to pan. H hides or shows controls. M toggles gas motion. V toggles fly-through. Space toggles playback, R resets.">
+<main tabindex="0" aria-label="3D nebula. Drag, flick or use arrow keys to rotate. Scroll, pinch or double-click to zoom. Shift-drag to pan. I opens science studies. H hides or shows controls. M toggles gas motion. V toggles fly-through. Space toggles playback, R resets.">
 <canvas id="view"></canvas><canvas id="edges"></canvas>
 </main>
 <div id="loading" role="status">LOADING VOLUME</div>
@@ -107,7 +108,14 @@ body.clean #quality{display:none}
 <i aria-hidden="true"></i>
 <button id="prev" aria-label="Previous nebula"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button>
 <button id="next" aria-label="Next nebula"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
+<button id="science" aria-expanded="false" aria-label="Science studies" aria-controls="notes" title="Science studies (I)">
+<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 9v5M10 6v.2"/></svg><span>Science</span></button>
 </header>
+<section id="notes" hidden aria-labelledby="studyTitle" tabindex="-1">
+<div class="heading"><h2 id="studyTitle"></h2><button id="directory">All studies</button>
+<button id="dismiss" aria-label="Close science panel"><svg viewBox="0 0 16 16" width="16" aria-hidden="true"><path d="m3 3 10 10M3 13 13 3" stroke="currentColor" stroke-width="1.5"/></svg></button></div>
+<div id="entry"></div>
+</section>
 <aside>
 <div id="prompt">Drag to rotate · Scroll or double-click to zoom</div>
 <nav aria-label="View controls">

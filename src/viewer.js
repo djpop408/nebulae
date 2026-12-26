@@ -102,6 +102,7 @@ function closeChoices(restore = false) {
   if (restore) picker.focus({preventScroll: true});
 }
 function openChoices() {
+  toggleNotes(false);
   choices.hidden = false;
   picker.setAttribute('aria-expanded', 'true');
   options[requestedScene].focus({preventScroll: true});
@@ -225,6 +226,7 @@ async function showScene(index) {
     previewOnly = !!assets;
     if (flight) toggleFlight();
     scene = index;
+    renderStudy();
     if (ready && !reducedMotion.matches) {
       main.getAnimations().forEach(animation => animation.cancel());
       main.animate([{ opacity: .5 }, { opacity: 1 }], {duration: 200, easing: 'ease-out'});
@@ -351,9 +353,9 @@ let ready = false,
   quality = 1;
 const clamp = (x, l, h) => Math.min(h, Math.max(l, x));
 function resize() {
-  dpr = Math.min(devicePixelRatio, 2, 3200 / Math.max(innerWidth, innerHeight));
-  width = edges.width = canvas.width = Math.round(innerWidth * dpr);
-  height = edges.height = canvas.height = Math.round(innerHeight * dpr);
+  dpr = Math.min(devicePixelRatio, 2, 3200 / Math.max(main.clientWidth, main.clientHeight));
+  width = edges.width = canvas.width = Math.round(main.clientWidth * dpr);
+  height = edges.height = canvas.height = Math.round(main.clientHeight * dpr);
   invalidate();
 }
 function camera() {
@@ -602,9 +604,9 @@ function constrainPan() {
   cameraTarget.panY = clamp(cameraTarget.panY, -bound, bound);
 }
 function cameraSpan() {
-  return 0.566 * Math.min(innerWidth, innerHeight);
+  return 0.566 * Math.min(main.clientWidth, main.clientHeight);
 }
-function magnify(factor, x = innerWidth / 2, y = innerHeight / 2) {
+function magnify(factor, x = main.offsetLeft + main.clientWidth / 2, y = main.offsetTop + main.clientHeight / 2) {
   if (flight) {
     cameraTarget.travel = clamp(cameraTarget.travel + Math.log(Math.max(.001, factor)) * .42, 0, 1);
     return;
@@ -612,8 +614,8 @@ function magnify(factor, x = innerWidth / 2, y = innerHeight / 2) {
   const oldInverse = cameraTarget.inverseZoom;
   cameraTarget.inverseZoom = clamp(oldInverse / factor, 1 / 6, 1 / 0.55);
   const delta = (cameraTarget.inverseZoom - oldInverse) / cameraSpan();
-  cameraTarget.panX += (x - innerWidth / 2) * delta;
-  cameraTarget.panY -= (y - innerHeight / 2) * delta;
+  cameraTarget.panX += (x - main.offsetLeft - main.clientWidth / 2) * delta;
+  cameraTarget.panY -= (y - main.offsetTop - main.clientHeight / 2) * delta;
   constrainPan();
 }
 function panBy(dx, dy) {
@@ -758,6 +760,7 @@ function toggleFlight() {
   play(saved ? saved.playing : !reducedMotion.matches);
 }
 function toggleClean() {
+  toggleNotes(false);
   closeChoices();
   const clean = document.body.classList.toggle('clean');
   main.focus({preventScroll:true});
@@ -820,9 +823,19 @@ function dismissTools(e) {
 document.addEventListener('pointerdown', dismissTools);
 document.addEventListener('focusin', dismissTools);
 matchMedia('(max-width:460px)').addEventListener('change', () => setTools(false));
+@@studies.js@@
 window.onkeydown = (e) => {
   if (!ready || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target instanceof Element && e.target.closest('.dialkit-root')) return;
+  if (e.key.toLowerCase() === 'i' && !e.repeat) {
+    if (!document.body.classList.contains('clean')) toggleNotes(notes.hidden);
+    return;
+  }
+  if (!notes.hidden && e.key === 'Escape') {
+    toggleNotes(false);
+    return;
+  }
+  if (notes.contains(e.target) && ['ArrowDown','ArrowUp',' '].includes(e.key)) return;
   if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
   if (e.key === 'Escape' && more.getAttribute('aria-expanded') === 'true') {
     setTools(false);
@@ -879,6 +892,7 @@ main.ondblclick = (e) => {
   moveCamera(0.38);
 };
 window.onresize = resize;
+new ResizeObserver(resize).observe(main);
 document.onvisibilitychange = () => {
   flowLast = 0;
   last = 0;

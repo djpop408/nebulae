@@ -183,6 +183,8 @@ def assemble(n, data, scenes, size, web):
         "stars.vert",
         "stars.frag",
         "viewer.js",
+        "studies.js",
+        "studies.css",
         "vendor/gsap.min.js",
     ]:
         html = html.replace("@@" + name + "@@", (SRC / name).read_text())
