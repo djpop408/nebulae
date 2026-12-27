@@ -223,12 +223,12 @@ async function showScene(index) {
     const bytes = await unpack(index, initial, !!assets, sceneLoad.signal);
     if (request !== generation) return;
     const nextCloud = sampleCloud(index, initial, bytes);
-    const outgoing = ready && !reducedMotion.matches && index !== scene ? captureScene() : null;
+    if (flight) toggleFlight();
+    const outgoing = ready && !reducedMotion.matches && index !== scene ? retainScene() : null;
     finishMorph();
     cloud = nextCloud;
     setField(index, initial, bytes);
     previewOnly = !!assets;
-    if (flight) toggleFlight();
     scene = index;
     renderStudy();
     const [name, catalog, azimuth, tilt] = scenes[index];
@@ -359,11 +359,11 @@ function resize() {
   height = edges.height = canvas.height = Math.round(main.clientHeight * dpr);
   invalidate();
 }
-function camera() {
-  const c = Math.cos(yaw),
-    s = Math.sin(yaw),
-    a = Math.cos(pitch),
-    b = Math.sin(pitch);
+function camera(yawAngle = yaw, pitchAngle = pitch) {
+  const c = Math.cos(yawAngle),
+    s = Math.sin(yawAngle),
+    a = Math.cos(pitchAngle),
+    b = Math.sin(pitchAngle);
   return [
     [c, 0, s],
     [s * b, a, -c * b],
@@ -434,29 +434,14 @@ function drawEdges({ basis: [u, v], pan, zoom, flight }) {
 // Refine only a settled camera. The existing RGBA target holds the running
 // mean of encoded radiance and transmission, including the star occlusion mask.
 let refinement = 0;
-const easeVolume = gsap.parseEase('sine.inOut');
 function render(fine) {
-  const progress = morph?.progress ?? 1;
-  const fade = easeVolume(Math.min(1, Math.abs(progress * 2 - 1) * 1.18));
-  if (progress < .5) {
-    gl.viewport(0, 0, width, height);
-    gl.useProgram(display.p);
-    gl.uniform1i(display.u.frame, 3);
-    gl.uniform1i(display.u.snapshot, 1);
-    gl.uniform1f(display.u.gain, fade);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  } else {
-    renderVolume(fine, fade);
-  }
-  if (morph) drawParticles();
-  ctx.globalAlpha = fade;
-  drawEdges(progress < .5 ? morph.guidesView : { basis: camera(), pan, zoom, flight });
-}
-function renderVolume(fine, fade) {
-  const basis = camera(),
-    mat = basis.flat();
-  const scale = 0.566 * Math.min(width, height) * zoom;
-  const factor = Math.min(1, Math.sqrt((fine ? 3400000 : 960000 * quality) / (width * height)));
+  const t = morph?.progress ?? 1;
+  const view = transitionView();
+  const basis = camera(view.yaw, view.pitch);
+  const mat = basis.flat();
+  const scale = .566 * Math.min(width, height) * view.zoom;
+  if (morph) updateFlow(t);
+  const factor = Math.min(1, Math.sqrt((fine ? 3400000 : (morph ? 590000 : 960000) * quality) / (width * height)));
   const w = Math.max(1, Math.round(width * factor)),
     h = Math.max(1, Math.round(height * factor));
   gl.activeTexture(gl.TEXTURE2);
@@ -473,7 +458,7 @@ function renderVolume(fine, fade) {
     if (u.basis) {
       gl.uniformMatrix3fv(u.basis, false, mat);
       gl.uniform2f(u.span, width / scale, height / scale);
-      gl.uniform2fv(u.pan, pan);
+      gl.uniform2fv(u.pan, view.pan);
       gl.uniform1i(u.flying, flight ? 1 : 0);
       if (flight) {
         const distance = -1.12 + 1.49 * cameraState.travel;
@@ -489,12 +474,28 @@ function renderVolume(fine, fade) {
   gl.uniform1i(u.field, 0);
   gl.uniform1i(u.detail, 1);
   gl.uniform1i(u.fine, fine ? 1 : 0);
-  gl.uniform1f(u.rate, fine ? 492 : 208);
+  gl.uniform1f(u.rate, fine ? 492 : morph ? 158 : 208);
   gl.uniform1f(u.rimScattering, viewerTuning.rimScattering);
   const phase = flowTime * Math.PI * 2 / 96;
   gl.uniform3f(u.flowPhase, phase * 3, phase * 4, phase * 5);
   gl.uniform1f(u.offsetRay, (refinement % 3) / 3);
-  if (refinement) {
+  gl.uniform1i(u.transport, morph ? 3 : 0);
+  gl.uniform1f(u.gridSize, gridSize);
+  gl.uniform1f(u.travel, 0);
+  if (morph) {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_3D, morph.fieldTexture);
+    gl.uniform1i(u.scene, morph.scene);
+    gl.uniform1f(u.travel, -t);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindTexture(gl.TEXTURE_3D, fieldTexture);
+    gl.uniform1i(u.scene, scene);
+    gl.uniform1f(u.travel, 1-t);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.enable(gl.BLEND);
+    gl.blendColor(0, 0, 0, t*t*(3-2*t));
+    gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+  } else if (refinement) {
     gl.enable(gl.BLEND);
     gl.blendColor(0, 0, 0, 1 / Math.min(3, refinement + 1));
     gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
@@ -505,21 +506,25 @@ function renderVolume(fine, fade) {
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.viewport(0, 0, width, height);
   u = use(display);
-  gl.uniform1i(u.snapshot, 0);
-  gl.uniform1f(u.gain, fade);
   gl.uniform1f(u.blur, Math.max(1, Math.log2(scale * factor * 0.022)));
   gl.uniform1f(u.exposure, viewerTuning.exposure);
   gl.uniform1f(u.bloom, viewerTuning.bloom);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   u = use(stars);
-  gl.uniform1f(u.gain, fade);
-  gl.uniform1f(u.pixels, clamp(0.00113 * Math.min(width, height) * Math.sqrt(zoom), 0.62, 3));
+  gl.uniform1f(u.gain, t);
+  gl.uniform1f(u.pixels, clamp(0.00113 * Math.min(width, height) * Math.sqrt(view.zoom), 0.62, 3));
   gl.bindVertexArray(vao);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE);
   gl.drawArrays(gl.POINTS, 0, count);
+  if (morph) {
+    gl.bindVertexArray(morph.vao);
+    gl.uniform1f(u.gain, 1-t);
+    gl.drawArrays(gl.POINTS, 0, morph.count);
+  }
   gl.disable(gl.BLEND);
   gl.bindVertexArray(null);
+  drawEdges({ basis, ...view, flight });
 }
 let elapsed = 0,
   samples = 0;
@@ -528,13 +533,13 @@ function tick(t) {
     if (flowLast) flowTime = (flowTime + Math.min(150, t - flowLast) / 1000) % 96;
     flowLast = t;
   }
-  if (playing && last && !morph) {
+  if (playing && last) {
     const dt = Math.min(100, t - last);
     if (flight) {
       cameraState.travel = cameraTarget.travel = Math.min(1, cameraState.travel + dt / 26000);
       updateReadout();
       if (cameraState.travel === 1) play(false);
-    } else yaw += (dt * 2 * Math.PI) / (viewerTuning.orbitPeriod * 1000);
+    } else if (!morph) yaw += (dt * 2 * Math.PI) / (viewerTuning.orbitPeriod * 1000);
     elapsed += dt;
     if (++samples === 28) {
       if (elapsed / samples > 29 && quality > 0.3) quality *= 0.76;
@@ -933,7 +938,6 @@ async function init() {
   resize();
   volume = program(plane, 'volumeFrag');
   display = program(plane, 'displayFrag');
-  particles = program($('morphVert').textContent, 'morphFrag');
   stars = program($('starVert').textContent, 'starFrag');
   const initialDetail = assets ? assets[scenes.length].low : T;
   detailTexture = upload(1, initialDetail, await unpack(scenes.length, initialDetail, !!assets), gl.REPEAT);

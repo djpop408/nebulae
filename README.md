@@ -10,7 +10,7 @@ Unzip the download and open `Pillars.html` in a modern browser with WebGL2 enabl
 
 ## Explore
 
-Select a thumbnail in the upper left to switch scenes. A short transition pairs 48,000 particles sampled from the two volumes. Dragging or zooming skips to the new scene. With reduced motion enabled, scenes switch instantly. Drag to orbit, flick to spin, or double-click to zoom into a feature. Press **V** to fly through the volume and **H** to hide the controls.
+Select a thumbnail in the upper left to switch scenes. During the 4.6-second morph, a 3D flow field carries gas from one shape into the next. Dragging or zooming skips to the new scene. With reduced motion enabled, scenes switch instantly. Drag to orbit, flick to spin, or double-click to zoom into a feature. Press **V** to fly through the volume and **H** to hide the controls.
 
 | Key | Scene | Structure |
 | --- | --- | --- |

@@ -1,148 +1,148 @@
 'use strict';
 
-// Sample the baked field on a small grid, including for the full offline volumes.
-const particleCount = 48000;
-let cloud, particles, morph;
+// Equal-mass samples of the baked light distribution. These are flow tracers,
+// never visible point sprites. The original volume supplies all the fine detail.
+const tracerCount = 8192,
+  gridSize = 18;
+let cloud, morph;
 function sampleCloud(index, size, bytes) {
   const step = Math.max(1, Math.round(size / 56));
   const n = Math.floor(size / step);
   const weights = new Float32Array(n ** 3);
-  const colors = new Float32Array(weights.length * 3);
   let total = 0;
   for (let i = 0; i < weights.length; i++) {
     const x = i % n,
       y = Math.floor(i / n) % n,
       z = Math.floor(i / (n * n));
     const j = 4 * (step * (x + size * (y + size * z)) + Math.floor(step / 2) * (1 + size + size * size));
-    let r = bytes[j],
+    const r = bytes[j],
       g = bytes[j + 1],
       b = bytes[j + 2];
-    if (!index) {
-      // The Pillars encode dust, gas, incident light and haze instead of RGB.
-      const warm = r * (0.1 + b / 64),
-        cool = g + bytes[j + 3] * 0.4;
-      r = warm + 0.09 * cool;
-      g = 0.52 * warm + 0.68 * cool;
-      b = 0.28 * warm + cool;
-    }
-    const peak = Math.max(1, r, g, b);
-    colors[3 * i] = Math.sqrt(r / peak);
-    colors[3 * i + 1] = Math.sqrt(g / peak);
-    colors[3 * i + 2] = Math.sqrt(b / peak);
-    weights[i] = total += r + g + b;
+    // Pillars encode dust, gas, incident light and haze instead of RGB.
+    total += index ? r + g + b : r * (0.1 + b / 64) + g + bytes[j + 3] * 0.4;
+    weights[i] = total;
   }
   let seed = 473 + index;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const points = new Float32Array(particleCount * 6);
-  for (let i = 0, cell = 0; i < particleCount; i++) {
-    const threshold = (total * (i + random())) / particleCount;
+  const points = new Float32Array(tracerCount * 3);
+  for (let i = 0, cell = 0; i < tracerCount; i++) {
+    const threshold = (total * (i + random())) / tracerCount;
     while (cell < weights.length - 1 && weights[cell] <= threshold) cell++;
-    for (let axis = 0, k = cell; axis < 3; axis++, k = Math.floor(k / n)) {
-      points[6 * i + axis] = ((k % n) + random()) / n - 0.5;
-      points[6 * i + axis + 3] = colors[3 * cell + axis];
-    }
+    for (let axis = 0, k = cell; axis < 3; axis++, k = Math.floor(k / n))
+      points[3 * i + axis] = ((k % n) + random()) / n;
   }
-  return points;
+  // Matching median splits give each octant the same number of tracers.
+  const order = Uint16Array.from({ length: tracerCount }, (_, i) => i);
+  function split(ids, axis) {
+    ids.sort((a, b) => points[3 * a + axis] - points[3 * b + axis]);
+    if (ids.length <= 8) return;
+    split(ids.subarray(0, ids.length / 2), (axis + 1) % 3);
+    split(ids.subarray(ids.length / 2), (axis + 1) % 3);
+  }
+  split(order, 0);
+  return points.map((_, i) => points[3 * order[Math.floor(i / 3)] + (i % 3)]);
 }
 
-// Sort camera-space samples in Morton order so adjacent regions travel together.
-function projectCloud(points) {
-  const basis = camera();
-  const eye =
-    flight &&
-    basis.map(
-      (b) => (-1.12 + 1.49 * cameraState.travel) * flight.axis.reduce((sum, v, j) => sum + v * b[j], 0),
-    );
-  const view = new Float32Array(points.length);
-  const order = new Float64Array(particleCount);
-  const spread = (x) => {
-    x = (x | (x << 8)) & 0xf00f;
-    x = (x | (x << 4)) & 0xc30c3;
-    return (x | (x << 2)) & 0x249249;
-  };
-  for (let i = 0; i < particleCount; i++) {
-    const k = i * 6;
-    let key = 0;
-    for (let axis = 0; axis < 3; axis++) {
-      const b = basis[axis];
-      let p = points[k] * b[0] + points[k + 1] * b[1] + points[k + 2] * b[2];
-      if (eye) p -= eye[axis];
-      view[k + axis] = p;
-      view[k + axis + 3] = points[k + axis + 3];
-      key |= spread(clamp(Math.floor(64 + p * 84), 0, 127)) << axis;
+// Scatter displacement at each tracer's current 3D position. Smooth the weighted
+// sums before dividing so sparse outskirts follow adjacent, denser filaments.
+function updateFlow(t) {
+  const { source, grid, scratch } = morph;
+  const n = gridSize;
+  grid.fill(0);
+  for (let i = 0; i < source.length; i += 3) {
+    const dx = cloud[i] - source[i],
+      dy = cloud[i + 1] - source[i + 1],
+      dz = cloud[i + 2] - source[i + 2];
+    const x = (source[i] + t * dx) * (n - 1),
+      y = (source[i + 1] + t * dy) * (n - 1),
+      z = (source[i + 2] + t * dz) * (n - 1);
+    const a = Math.floor(x),
+      b = Math.floor(y),
+      c = Math.floor(z);
+    for (let corner = 0; corner < 8; corner++) {
+      const u = corner & 1,
+        v = (corner >> 1) & 1,
+        w = corner >> 2;
+      const j = 4 * (a + u + n * (b + v + n * (c + w)));
+      const mass = (u ? x - a : 1 - x + a) * (v ? y - b : 1 - y + b) * (w ? z - c : 1 - z + c);
+      grid[j] += mass * dx;
+      grid[j + 1] += mass * dy;
+      grid[j + 2] += mass * dz;
+      grid[j + 3] += mass;
     }
-    const factor = flight ? 1 / Math.max(0.02, view[k + 2]) : zoom;
-    for (let a = 0; a < 2; a++) view[k + a] = clamp((view[k + a] + pan[a]) * factor, -2, 2);
-    order[i] = key * particleCount + i;
   }
-  order.sort();
-  const sorted = new Float32Array(points.length);
-  for (let i = 0; i < particleCount; i++) {
-    const k = (order[i] % particleCount) * 6;
-    for (let j = 0; j < 6; j++) sorted[i * 6 + j] = view[k + j];
+  let src = grid,
+    dst = scratch;
+  for (const stride of [4, 4 * n, 4 * n * n, 4, 4 * n, 4 * n * n]) {
+    for (let j = 0; j < src.length; j++) {
+      const axis = Math.floor(j / stride) % n;
+      dst[j] = 0.5 * src[j] + 0.25 * ((axis ? src[j - stride] : 0) + (axis < n - 1 ? src[j + stride] : 0));
+    }
+    [src, dst] = [dst, src];
   }
-  return sorted;
-}
-
-function captureScene() {
-  // Freeze the outgoing radiance and stars. Only one full volume stays resident.
-  render(false);
-  const image = gl.createTexture();
   gl.activeTexture(gl.TEXTURE3);
-  gl.bindTexture(gl.TEXTURE_2D, image);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGB, 0, 0, width, height, 0);
+  gl.bindTexture(gl.TEXTURE_3D, morph.flow);
+  gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, n, n, n, gl.RGBA, gl.FLOAT, grid);
+}
+
+function transitionView() {
+  if (!morph) return { yaw, pitch, zoom, pan };
+  const remaining = 1 - morph.progress;
   return {
-    image,
-    source: projectCloud(cloud),
-    guidesView: morph && morph.progress < 0.5 ? morph.guidesView : { basis: camera(), pan, zoom, flight },
+    yaw: yaw + remaining * morph.turn,
+    pitch: pitch + remaining * (morph.pitch - pitch),
+    zoom: zoom * morph.zoom ** remaining,
+    pan: pan.map((v, i) => v + remaining * (morph.pan[i] - v)),
   };
+}
+
+function retainScene() {
+  const view = transitionView();
+  // During rapid cycling, keep the dominant volume and current camera.
+  if (morph && morph.progress < 0.5) {
+    const { scene, fieldTexture, vao, starBuffer, count, source } = morph;
+    morph.fieldTexture = morph.vao = morph.starBuffer = null;
+    return { scene, fieldTexture, vao, starBuffer, count, source, ...view };
+  }
+  const prior = { scene, fieldTexture, vao, starBuffer, count, source: cloud, ...view };
+  fieldTexture = vao = starBuffer = null;
+  return prior;
 }
 
 function finishMorph() {
   if (!morph) return;
   morph.tween.kill();
-  gl.deleteTexture(morph.image);
+  gl.deleteTexture(morph.flow);
+  gl.deleteTexture(morph.fieldTexture);
   gl.deleteVertexArray(morph.vao);
-  for (const buffer of morph.buffers) gl.deleteBuffer(buffer);
+  gl.deleteBuffer(morph.starBuffer);
   morph = null;
   invalidate(true);
 }
 
-function beginMorph({ image, source, guidesView }) {
-  const vao = gl.createVertexArray();
-  gl.bindVertexArray(vao);
-  const buffers = [source, projectCloud(cloud)].map((data, i) => {
-    const buffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    for (let j = 0; j < 2; j++) {
-      gl.enableVertexAttribArray(2 * i + j);
-      gl.vertexAttribPointer(2 * i + j, 3, gl.FLOAT, false, 24, j * 12);
-    }
-    return buffer;
-  });
-  gl.bindVertexArray(null);
-  morph = { image, vao, buffers, guidesView, progress: 0 };
+function beginMorph(prior) {
+  const n = gridSize;
+  const flow = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_3D, flow);
+  gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGBA16F, n, n, n);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R])
+    gl.texParameteri(gl.TEXTURE_3D, axis, gl.CLAMP_TO_EDGE);
+  const delta = prior.yaw - yaw;
+  morph = {
+    ...prior,
+    flow,
+    grid: new Float32Array(4 * n ** 3),
+    scratch: new Float32Array(4 * n ** 3),
+    turn: Math.atan2(Math.sin(delta), Math.cos(delta)),
+    progress: 0,
+  };
   morph.tween = gsap.to(morph, {
     progress: 1,
-    duration: 1.55,
-    ease: 'none',
+    duration: 4.6,
+    ease: 'sine.inOut',
     onUpdate: () => invalidate(),
     onComplete: finishMorph,
   });
-}
-
-function drawParticles() {
-  const { progress, vao } = morph;
-  gl.useProgram(particles.p);
-  gl.uniform2f(particles.u.viewport, width, height);
-  gl.uniform1f(particles.u.progress, progress);
-  gl.bindVertexArray(vao);
-  gl.enable(gl.BLEND);
-  gl.blendColor(0, 0, 0, Math.sin(Math.PI * progress));
-  gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE);
-  gl.drawArrays(gl.POINTS, 0, particleCount);
-  gl.disable(gl.BLEND);
-  gl.bindVertexArray(null);
 }

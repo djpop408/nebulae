@@ -1,7 +1,17 @@
 #version 300 es
 precision highp float;
 precision highp sampler3D;
-uniform sampler3D field, detail;
+uniform sampler3D field, detail, transport;
+uniform float travel, gridSize;
+
+vec3 traceGas(vec3 p){
+    if(travel==0.) return p;
+    vec4 flow=textureLod(transport,(p*(gridSize-1.)+.5)/gridSize,0.);
+    vec3 shift=flow.xyz/(flow.w+.045);
+    float arc=abs(travel)*(1.-abs(travel));
+    vec3 roll=sin(p.yzx*11.+p.zxy*6.)*.11;
+    return p+travel*shift+arc*roll;
+}
 uniform mat3 basis;
 uniform bool flying;
 uniform vec3 eye;
@@ -61,7 +71,8 @@ void main(){
     vec3 p=ro+rd*(a+jitter*ds)+.5;
     for(int i=0;i<880;i++){
         if(a+(float(i)+jitter)*ds>b || trans<.007)break;
-        vec3 gasPos=advect(p);
+        vec3 gasPos=advect(traceGas(p));
+        if(travel!=0. && any(greaterThan(abs(gasPos-.5),vec3(.5)))){p+=rd*ds;continue;}
         vec4 v=textureLod(field,gasPos,0.);
         vec3 samplePos=gasPos;
         float turbulence=0.;
