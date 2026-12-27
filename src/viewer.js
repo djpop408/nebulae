@@ -222,15 +222,15 @@ async function showScene(index) {
     const initial = assets ? assets[index].low : size;
     const bytes = await unpack(index, initial, !!assets, sceneLoad.signal);
     if (request !== generation) return;
+    const nextCloud = sampleCloud(index, initial, bytes);
+    const outgoing = ready && !reducedMotion.matches && index !== scene ? captureScene() : null;
+    finishMorph();
+    cloud = nextCloud;
     setField(index, initial, bytes);
     previewOnly = !!assets;
     if (flight) toggleFlight();
     scene = index;
     renderStudy();
-    if (ready && !reducedMotion.matches) {
-      main.getAnimations().forEach(animation => animation.cancel());
-      main.animate([{ opacity: .5 }, { opacity: 1 }], {duration: 200, easing: 'ease-out'});
-    }
     const [name, catalog, azimuth, tilt] = scenes[index];
     $('name').textContent = name;
     $('preview').src = previews[index];
@@ -245,6 +245,7 @@ async function showScene(index) {
     stopCameraMotion();
     applyCamera();
     constellation();
+    if (outgoing) beginMorph(outgoing);
     last = 0;
     $('loading').textContent = '';
     invalidate(true);
@@ -322,7 +323,7 @@ function constellation() {
   }
   gl.bindVertexArray(null);
 }
-let volume, display, stars, frame, fbo, fw, fh, width, height, scale, dpr;
+let volume, display, stars, frame, fbo, fw, fh, width, height, dpr;
 let yaw = 1.019,
   pitch = -0.672,
   zoom = 1,
@@ -339,7 +340,7 @@ function setDrift(on) {
   invalidate(true);
 }
 reducedMotion.addEventListener('change', e => {
-  if (e.matches) setDrift(false);
+  if (e.matches) { finishMorph(); setDrift(false); }
 });
 let flight = null;
 const cameraTarget = { travel: 0, yaw, pitch, inverseZoom: 1 / zoom, panX: pan[0], panY: pan[1] };
@@ -371,7 +372,8 @@ function camera() {
 }
 // Only the silhouette carries ticks. Pick one endpoint of each of the two
 // parallel projected edges using the sign of the outward screen normal.
-function drawEdges([u, v]) {
+function drawEdges({ basis: [u, v], pan, zoom, flight }) {
+  const scale = .566 * Math.min(width, height) * zoom;
   ctx.clearRect(0, 0, width, height);
   if (!guides || flight) return;
   const k = clamp(Math.min(width, height) / 990, 0.72, 2.1);
@@ -432,10 +434,28 @@ function drawEdges([u, v]) {
 // Refine only a settled camera. The existing RGBA target holds the running
 // mean of encoded radiance and transmission, including the star occlusion mask.
 let refinement = 0;
+const easeVolume = gsap.parseEase('sine.inOut');
 function render(fine) {
+  const progress = morph?.progress ?? 1;
+  const fade = easeVolume(Math.min(1, Math.abs(progress * 2 - 1) * 1.18));
+  if (progress < .5) {
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(display.p);
+    gl.uniform1i(display.u.frame, 3);
+    gl.uniform1i(display.u.snapshot, 1);
+    gl.uniform1f(display.u.gain, fade);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  } else {
+    renderVolume(fine, fade);
+  }
+  if (morph) drawParticles();
+  ctx.globalAlpha = fade;
+  drawEdges(progress < .5 ? morph.guidesView : { basis: camera(), pan, zoom, flight });
+}
+function renderVolume(fine, fade) {
   const basis = camera(),
     mat = basis.flat();
-  scale = 0.566 * Math.min(width, height) * zoom;
+  const scale = 0.566 * Math.min(width, height) * zoom;
   const factor = Math.min(1, Math.sqrt((fine ? 3400000 : 960000 * quality) / (width * height)));
   const w = Math.max(1, Math.round(width * factor)),
     h = Math.max(1, Math.round(height * factor));
@@ -485,11 +505,14 @@ function render(fine) {
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.viewport(0, 0, width, height);
   u = use(display);
+  gl.uniform1i(u.snapshot, 0);
+  gl.uniform1f(u.gain, fade);
   gl.uniform1f(u.blur, Math.max(1, Math.log2(scale * factor * 0.022)));
   gl.uniform1f(u.exposure, viewerTuning.exposure);
   gl.uniform1f(u.bloom, viewerTuning.bloom);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   u = use(stars);
+  gl.uniform1f(u.gain, fade);
   gl.uniform1f(u.pixels, clamp(0.00113 * Math.min(width, height) * Math.sqrt(zoom), 0.62, 3));
   gl.bindVertexArray(vao);
   gl.enable(gl.BLEND);
@@ -497,7 +520,6 @@ function render(fine) {
   gl.drawArrays(gl.POINTS, 0, count);
   gl.disable(gl.BLEND);
   gl.bindVertexArray(null);
-  drawEdges(basis);
 }
 let elapsed = 0,
   samples = 0;
@@ -506,7 +528,7 @@ function tick(t) {
     if (flowLast) flowTime = (flowTime + Math.min(150, t - flowLast) / 1000) % 96;
     flowLast = t;
   }
-  if (playing && last) {
+  if (playing && last && !morph) {
     const dt = Math.min(100, t - last);
     if (flight) {
       cameraState.travel = cameraTarget.travel = Math.min(1, cameraState.travel + dt / 26000);
@@ -521,7 +543,7 @@ function tick(t) {
     }
   }
   last = t;
-  const fine = !playing && !cameraTween && t >= settle;
+  const fine = !morph && !playing && !cameraTween && t >= settle;
   // Limit GPU work for slow gas movement with a stationary camera.
   if (fine && drifting && refinement >= 3 && t - lastFine < 1000 / 15) {
     raf = requestAnimationFrame(tick);
@@ -574,6 +596,7 @@ function updateReadout() {
   if ($('zoom').textContent !== label) $('zoom').textContent = label;
 }
 function moveCamera(duration, ease = 'power3.out') {
+  finishMorph();
   cameraTween?.kill();
   if (reducedMotion.matches) {
     cameraTween = null;
@@ -741,6 +764,7 @@ function zoomBy(factor) {
   moveCamera(0.3);
 }
 function toggleFlight() {
+  finishMorph();
   stopCameraMotion();
   const saved = flight;
   flight = saved ? null : { axis: camera()[2], view: { ...cameraState }, playing };
@@ -909,6 +933,7 @@ async function init() {
   resize();
   volume = program(plane, 'volumeFrag');
   display = program(plane, 'displayFrag');
+  particles = program($('morphVert').textContent, 'morphFrag');
   stars = program($('starVert').textContent, 'starFrag');
   const initialDetail = assets ? assets[scenes.length].low : T;
   detailTexture = upload(1, initialDetail, await unpack(scenes.length, initialDetail, !!assets), gl.REPEAT);

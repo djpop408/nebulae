@@ -6,7 +6,7 @@ uniform vec2 span, pan;
 uniform mat3 basis;
 uniform bool flying;
 uniform vec3 eye;
-uniform float pixels;
+uniform float pixels, gain;
 uniform sampler2D frame;
 out vec3 tint;
 out float power, radius, flare;
@@ -22,7 +22,7 @@ void main(){
     float tr=textureLod(frame,st+.5,0.).a;
     float depth=mix(tr,1.,smoothstep(-.28,.26,-p.z));
     tint=mix(vec3(.58,.79,1.),vec3(1.,.74,.53),style.y);
-    power=style.x*depth;
+    power=style.x*depth*gain;
     if(flying)power*=smoothstep(.002,.04,forward);
     flare=style.z;
     radius=max(.53,pixels*(.40+.42*style.x+1.12*flare));
