@@ -506,6 +506,7 @@ function render(fine) {
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.viewport(0, 0, width, height);
   u = use(display);
+  gl.uniform1f(u.gasGain, 1 - .46 * 4 * t * (1 - t));
   gl.uniform1f(u.blur, Math.max(1, Math.log2(scale * factor * 0.022)));
   gl.uniform1f(u.exposure, viewerTuning.exposure);
   gl.uniform1f(u.bloom, viewerTuning.bloom);
@@ -521,6 +522,17 @@ function render(fine) {
     gl.bindVertexArray(morph.vao);
     gl.uniform1f(u.gain, 1-t);
     gl.drawArrays(gl.POINTS, 0, morph.count);
+    u = use(dust);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_3D, morph.fieldTexture);
+    gl.uniform1i(u.oldField, 4);
+    gl.uniform1i(u.field, 0);
+    gl.uniform1i(u.oldScene, morph.scene);
+    gl.uniform1i(u.scene, scene);
+    gl.uniform1f(u.progress, t);
+    gl.uniform1f(u.pixels, Math.min(width, height) / 730);
+    gl.bindVertexArray(morph.dustVao);
+    gl.drawArraysInstanced(gl.POINTS, 0, tracerCount, 3);
   }
   gl.disable(gl.BLEND);
   gl.bindVertexArray(null);
@@ -939,6 +951,7 @@ async function init() {
   volume = program(plane, 'volumeFrag');
   display = program(plane, 'displayFrag');
   stars = program($('starVert').textContent, 'starFrag');
+  dust = program($('dustVert').textContent, 'dustFrag');
   const initialDetail = assets ? assets[scenes.length].low : T;
   detailTexture = upload(1, initialDetail, await unpack(scenes.length, initialDetail, !!assets), gl.REPEAT);
   await showScene(0);

@@ -1,10 +1,9 @@
 'use strict';
 
-// Equal-mass samples of the baked light distribution. These are flow tracers,
-// never visible point sprites. The original volume supplies all the fine detail.
+// The volume warp and visible dust share the same paired light samples.
 const tracerCount = 8192,
   gridSize = 18;
-let cloud, morph;
+let cloud, morph, dust;
 function sampleCloud(index, size, bytes) {
   const step = Math.max(1, Math.round(size / 56));
   const n = Math.floor(size / step);
@@ -112,6 +111,8 @@ function retainScene() {
 function finishMorph() {
   if (!morph) return;
   morph.tween.kill();
+  gl.deleteVertexArray(morph.dustVao);
+  for (const buffer of morph.dustBuffers) gl.deleteBuffer(buffer);
   gl.deleteTexture(morph.flow);
   gl.deleteTexture(morph.fieldTexture);
   gl.deleteVertexArray(morph.vao);
@@ -129,9 +130,22 @@ function beginMorph(prior) {
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R])
     gl.texParameteri(gl.TEXTURE_3D, axis, gl.CLAMP_TO_EDGE);
+  const dustVao = gl.createVertexArray();
+  gl.bindVertexArray(dustVao);
+  const dustBuffers = [prior.source, cloud].map((points, i) => {
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0);
+    return buffer;
+  });
+  gl.bindVertexArray(null);
   const delta = prior.yaw - yaw;
   morph = {
     ...prior,
+    dustVao,
+    dustBuffers,
     flow,
     grid: new Float32Array(4 * n ** 3),
     scratch: new Float32Array(4 * n ** 3),
@@ -140,7 +154,7 @@ function beginMorph(prior) {
   };
   morph.tween = gsap.to(morph, {
     progress: 1,
-    duration: 4.6,
+    duration: 1.1,
     ease: 'sine.inOut',
     onUpdate: () => invalidate(),
     onComplete: finishMorph,

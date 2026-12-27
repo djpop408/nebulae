@@ -1,7 +1,7 @@
 #version 300 es
 precision highp float;
 uniform sampler2D frame;
-uniform float blur, exposure, bloom;
+uniform float blur, exposure, bloom, gasGain;
 in vec2 uv;
 out vec4 result;
 vec3 readColor(vec2 st,float level){
@@ -19,5 +19,5 @@ void main(){
     c+=halo*bloom;
     vec3 mapped=1.-exp(-c*exposure);
     float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
-    result=vec4(pow(mapped,vec3(.496))+grain*.005,1);
+    result=vec4(gasGain*pow(mapped,vec3(.496))+grain*.005,1);
 }

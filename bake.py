@@ -180,6 +180,8 @@ def assemble(n, data, scenes, size, web):
     for name in [
         "volume.frag",
         "display.frag",
+        "dust.vert",
+        "dust.frag",
         "morph.js",
         "stars.vert",
         "stars.frag",
